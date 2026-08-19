@@ -95,7 +95,7 @@ class Lexer {
 
             this.position += tokenValue.length;
 
-            // Handle newline
+            // it Handle newline
             if (rule.type === "NEWLINE") {
                 this.line += 1;
                 this.column = 1;
@@ -103,14 +103,14 @@ class Lexer {
                 return this.advance();
             }
 
-            // Handle spaces and tabs
+            // it Handle spaces and tabs
             if (rule.type === "WHITESPACE") {
                 this.column += tokenValue.length;
 
                 return this.advance();
             }
 
-            // Handle identifiers and keywords
+            // it Handle identifiers and keywords
             if (rule.type === TOKEN_TYPES.IDENTIFIER) {
                 const keywordType = keywords[tokenValue];
 
