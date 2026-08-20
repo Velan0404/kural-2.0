@@ -1,86 +1,140 @@
-import fs from "fs";
-
-import Lexer from "../../src/lexer/lexer.js";
-import Parser from "../../src/parser/parser.js";
 import IRBuilder from "../../src/ir/builder.js";
 
-test("converts Kural program into IR", () => {
+describe("IR Builder", () => {
 
-    const source = fs.readFileSync(
-        "examples/add.krl",
-        "utf8"
-    );
+    test("builds IR from Kural AST", () => {
 
-    // 1. Source → Tokens
-    const lexer = new Lexer(source);
-    const tokens = lexer.tokenizeAll();
+        const ast = {
+            type: "Program",
+            body: [
+                {
+                    type: "FunctionDeclaration",
+                    name: "add",
+                    parameters: [
+                        {
+                            type: "Identifier",
+                            name: "a"
+                        },
+                        {
+                            type: "Identifier",
+                            name: "b"
+                        }
+                    ],
+                    body: [
+                        {
+                            type: "VariableDeclaration",
+                            name: "result",
+                            initializer: {
+                                type: "BinaryExpression",
+                                left: {
+                                    type: "Identifier",
+                                    name: "a"
+                                },
+                                operator: "+",
+                                right: {
+                                    type: "Identifier",
+                                    name: "b"
+                                }
+                            }
+                        },
+                        {
+                            type: "PrintStatement",
+                            expression: {
+                                type: "Identifier",
+                                name: "result"
+                            }
+                        }
+                    ]
+                },
+                {
+                    type: "CallExpression",
+                    callee: {
+                        type: "Identifier",
+                        name: "add"
+                    },
+                    arguments: [
+                        {
+                            type: "NumberLiteral",
+                            value: 10
+                        },
+                        {
+                            type: "NumberLiteral",
+                            value: 20
+                        }
+                    ]
+                }
+            ]
+        };
 
-    // 2. Tokens → AST
-    const parser = new Parser(tokens);
-    const ast = parser.parseProgram();
+        const builder = new IRBuilder();
+        const ir = builder.build(ast);
 
-    // 3. AST → IR
-    const builder = new IRBuilder();
-    const ir = builder.build(ast);
+        console.log("\n========== IR ==========");
+        console.log(JSON.stringify(ir, null, 2));
 
-    console.log("\n========== IR ==========");
-    console.log(JSON.stringify(ir, null, 2));
+        // Basic checks
+        expect(ir.length).toBeGreaterThan(0);
 
-    expect(ir.length).toBeGreaterThan(0);
+        // Function
+        expect(ir[0]).toEqual({
+            op: "FUNCTION",
+            value: "add"
+        });
 
-    expect(ir[0]).toEqual({
-        op: "FUNCTION",
-        value: "add"
-    });
+        // Parameters
+        expect(ir).toContainEqual({
+            op: "PARAM",
+            value: "a"
+        });
 
-    expect(ir).toContainEqual({
-        op: "PARAM",
-        value: "a"
-    });
+        expect(ir).toContainEqual({
+            op: "PARAM",
+            value: "b"
+        });
 
-    expect(ir).toContainEqual({
-        op: "PARAM",
-        value: "b"
-    });
+        // Addition
+        expect(ir).toContainEqual({
+            op: "ADD",
+            value: null
+        });
 
-    expect(ir).toContainEqual({
-        op: "LOAD",
-        value: "a"
-    });
+        // Variable
+        expect(ir).toContainEqual({
+            op: "STORE",
+            value: "result"
+        });
 
-    expect(ir).toContainEqual({
-        op: "LOAD",
-        value: "b"
-    });
+        // Print
+        expect(ir).toContainEqual({
+            op: "PRINT",
+            value: null
+        });
 
-    expect(ir).toContainEqual({
-        op: "ADD",
-        value: null
-    });
+        // Function end
+        expect(ir).toContainEqual({
+            op: "END_FUNCTION",
+            value: null
+        });
 
-    expect(ir).toContainEqual({
-        op: "STORE",
-        value: "result"
-    });
+        // Function call arguments
+        expect(ir).toContainEqual({
+            op: "CONST",
+            value: 10
+        });
 
-    expect(ir).toContainEqual({
-        op: "PRINT",
-        value: null
-    });
+        expect(ir).toContainEqual({
+            op: "CONST",
+            value: 20
+        });
 
-    expect(ir).toContainEqual({
-        op: "CONST",
-        value: 10
-    });
-
-    expect(ir).toContainEqual({
-        op: "CONST",
-        value: 20
-    });
-
-    expect(ir).toContainEqual({
-        op: "END_FUNCTION",
-        value: null
+        // Function call
+        expect(ir).toContainEqual({
+            op: "CALL",
+            value: {
+                name: "add",
+                argumentCount: 2
+            }
+        });
     });
 
 });

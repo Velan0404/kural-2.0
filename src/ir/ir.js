@@ -16,14 +16,12 @@ const IR = {
     END_FUNCTION: "END_FUNCTION"
 };
 
-
 function instruction(op, value = null) {
     return {
-        op: op,
-        value: value
+        op,
+        value
     };
 }
-
 
 export {
     IR,

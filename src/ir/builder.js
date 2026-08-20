@@ -7,6 +7,8 @@ class IRBuilder {
     }
 
     build(ast) {
+        this.instructions = [];
+
         this.visit(ast);
 
         return this.instructions;
@@ -55,17 +57,13 @@ class IRBuilder {
         }
     }
 
-    // Program
     visitProgram(node) {
 
         for (const statement of node.body) {
             this.visit(statement);
         }
-
     }
 
-
-    // Function
     visitFunction(node) {
 
         this.instructions.push(
@@ -77,7 +75,6 @@ class IRBuilder {
             this.instructions.push(
                 instruction(IR.PARAM, parameter.name)
             );
-
         }
 
         for (const statement of node.body) {
@@ -87,11 +84,8 @@ class IRBuilder {
         this.instructions.push(
             instruction(IR.END_FUNCTION)
         );
-
     }
 
-
-    // cont result = ...
     visitVariable(node) {
 
         this.visit(node.initializer);
@@ -99,11 +93,8 @@ class IRBuilder {
         this.instructions.push(
             instruction(IR.STORE, node.name)
         );
-
     }
 
-
-    // krlout(...)
     visitPrint(node) {
 
         this.visit(node.expression);
@@ -111,51 +102,47 @@ class IRBuilder {
         this.instructions.push(
             instruction(IR.PRINT)
         );
-
     }
 
-
-    // a + b
     visitBinary(node) {
 
         this.visit(node.left);
 
         this.visit(node.right);
 
-        if (node.operator === "+") {
-            this.instructions.push(
-                instruction(IR.ADD)
-            );
-        }
+        switch (node.operator) {
 
-        else if (node.operator === "-") {
-            this.instructions.push(
-                instruction(IR.SUB)
-            );
-        }
+            case "+":
+                this.instructions.push(
+                    instruction(IR.ADD)
+                );
+                break;
 
-        else if (node.operator === "*") {
-            this.instructions.push(
-                instruction(IR.MUL)
-            );
-        }
+            case "-":
+                this.instructions.push(
+                    instruction(IR.SUB)
+                );
+                break;
 
-        else if (node.operator === "/") {
-            this.instructions.push(
-                instruction(IR.DIV)
-            );
-        }
+            case "*":
+                this.instructions.push(
+                    instruction(IR.MUL)
+                );
+                break;
 
-        else {
-            throw new Error(
-                `Unknown operator: ${node.operator}`
-            );
-        }
+            case "/":
+                this.instructions.push(
+                    instruction(IR.DIV)
+                );
+                break;
 
+            default:
+                throw new Error(
+                    `Unknown operator: ${node.operator}`
+                );
+        }
     }
 
-
-    // add(10, 20)
     visitCall(node) {
 
         for (const argument of node.arguments) {
@@ -168,30 +155,21 @@ class IRBuilder {
                 argumentCount: node.arguments.length
             })
         );
-
     }
 
-
-    // a
     visitIdentifier(node) {
 
         this.instructions.push(
             instruction(IR.LOAD, node.name)
         );
-
     }
 
-
-    // 10
     visitNumber(node) {
 
         this.instructions.push(
             instruction(IR.CONST, node.value)
         );
-
     }
-
 }
-
 
 export default IRBuilder;
