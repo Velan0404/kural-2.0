@@ -3,5 +3,4 @@ exp add(a, b) {
     krlout(result)
 }
 
-add(10, 20)
-
+add(20, 10)

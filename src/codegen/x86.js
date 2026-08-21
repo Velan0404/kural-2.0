@@ -35,81 +35,132 @@ class X86Generator {
         return this.output.join("\n");
     }
 
-    // ================================================================
     // PROGRAM
-    // ================================================================
 
     emitProgram() {
         this.output.push("default rel");
         this.output.push("");
 
-        this.output.push("extern printf");
-        this.output.push("");
-
         this.output.push("global main");
-        this.output.push("");
-
-        this.output.push("section .data");
-        this.output.push("");
-
-        this.output.push('format db "%lld", 10, 0');
         this.output.push("");
 
         this.output.push("section .text");
         this.output.push("");
 
-        // ------------------------------------------------------------
         // MAIN
-        // ------------------------------------------------------------
 
         this.output.push("main:");
         this.output.push("    push rbp");
         this.output.push("    mov rbp, rsp");
 
-        /*
-         * Windows x64 ABI:
-         * 32 bytes shadow/home space.
-         */
+      
         this.output.push("    sub rsp, 32");
 
         for (const line of this.main) {
             this.output.push(line);
         }
 
-        this.output.push("    xor eax, eax");
-
-        this.output.push("    mov rsp, rbp");
-        this.output.push("    pop rbp");
-        this.output.push("    ret");
+        // Native exit via ExitProcess
+        this.output.push("    mov rcx, 0");
+        this.output.push("    sub rsp, 32");
+        this.output.push("    call [ExitProcess_IAT]");
         this.output.push("");
 
-        // ------------------------------------------------------------
         // FUNCTIONS
-        // ------------------------------------------------------------
 
         for (const functionCode of this.functions) {
             this.output.push(...functionCode);
             this.output.push("");
         }
+
+        // RUNTIME HELPER: _krl_print_int
+        this.output.push("_krl_print_int:");
+        this.output.push("    push rbp");
+        this.output.push("    mov rbp, rsp");
+        this.output.push("    sub rsp, 80");
+        this.output.push("    push rbx");
+        this.output.push("    mov [rbp - 8], rax");
+        this.output.push("    mov r8, rbp");
+        this.output.push("    mov rax, 10");
+        this.output.push("    sub r8, rax");
+        this.output.push("    mov rdx, rbp");
+        this.output.push("    mov rax, 9");
+        this.output.push("    sub rdx, rax");
+        this.output.push("    mov rax, 10");
+        this.output.push("    mov [rdx], al");
+        this.output.push("    mov rdx, rbp");
+        this.output.push("    mov rax, 10");
+        this.output.push("    sub rdx, rax");
+        this.output.push("    mov rax, 13");
+        this.output.push("    mov [rdx], al");
+        this.output.push("    mov r9, 2");
+        this.output.push("    mov rax, [rbp - 8]");
+        this.output.push("    cmp rax, 0");
+        this.output.push("    jge .L_pos");
+        this.output.push("    mov rbx, rax");
+        this.output.push("    mov rax, 0");
+        this.output.push("    sub rax, rbx");
+        this.output.push(".L_pos:");
+        this.output.push("    mov rbx, 10");
+        this.output.push(".L_loop:");
+        this.output.push("    mov rcx, 1");
+        this.output.push("    sub r8, rcx");
+        this.output.push("    mov rcx, 1");
+        this.output.push("    add r9, rcx");
+        this.output.push("    mov rdx, 0");
+        this.output.push("    cqo");
+        this.output.push("    idiv rbx");
+        this.output.push("    mov rcx, 48");
+        this.output.push("    add rdx, rcx");
+        this.output.push("    mov [r8], dl");
+        this.output.push("    cmp rax, 0");
+        this.output.push("    jnz .L_loop");
+        this.output.push("    mov rcx, [rbp - 8]");
+        this.output.push("    cmp rcx, 0");
+        this.output.push("    jge .L_write");
+        this.output.push("    mov rcx, 1");
+        this.output.push("    sub r8, rcx");
+        this.output.push("    mov rcx, 1");
+        this.output.push("    add r9, rcx");
+        this.output.push("    mov rdx, 45");
+        this.output.push("    mov [r8], dl");
+        this.output.push(".L_write:");
+        this.output.push("    mov rcx, -11");
+        this.output.push("    sub rsp, 32");
+        this.output.push("    call [GetStdHandle_IAT]");
+        this.output.push("    add rsp, 32");
+        this.output.push("    mov rbx, rax");
+        this.output.push("    mov rcx, rbx");
+        this.output.push("    mov rdx, r8");
+        this.output.push("    mov r8, r9");
+        this.output.push("    mov r9, rbp");
+        this.output.push("    mov rax, 48");
+        this.output.push("    sub r9, rax");
+        this.output.push("    sub rsp, 48");
+        this.output.push("    mov rax, 0");
+        this.output.push("    mov [rsp + 32], rax");
+        this.output.push("    call [WriteFile_IAT]");
+        this.output.push("    add rsp, 48");
+        this.output.push("    mov rax, [rbp - 8]");
+        this.output.push("    pop rbx");
+        this.output.push("    mov rsp, rbp");
+        this.output.push("    pop rbp");
+        this.output.push("    ret");
+        this.output.push("");
     }
 
-    // ================================================================
     // EMIT
-    // ================================================================
 
     emit(line) {
         if (!this.current) {
-            throw new Error(
-                "No active function."
-            );
+            this.main.push(line);
+            return;
         }
 
         this.current.push(line);
     }
 
-    // ================================================================
     // IR DISPATCH
-    // ================================================================
 
     generateInstruction(instruction) {
         switch (instruction.op) {
@@ -206,19 +257,10 @@ class X86Generator {
         this.valueStack = [];
     }
 
-    // ================================================================
     // PARAMETERS
-    // ================================================================
 
     generateParam(name) {
-        /*
-         * Windows x64 calling convention:
-         *
-         * arg1 = RCX
-         * arg2 = RDX
-         * arg3 = R8
-         * arg4 = R9
-         */
+       
         const registers = [
             "rcx",
             "rdx",
@@ -239,10 +281,7 @@ class X86Generator {
                 `    mov [rbp - ${this.stackOffset}], ${register}`
             );
         } else {
-            /*
-             * Stack arguments are above the saved RBP
-             * and the Windows shadow space.
-             */
+            
             const stackArgumentOffset =
                 48 +
                 ((this.parameterCount - 4) * 8);
@@ -259,9 +298,7 @@ class X86Generator {
         this.parameterCount++;
     }
 
-    // ================================================================
     // END FUNCTION
-    // ================================================================
 
     generateEndFunction() {
         this.emit("    mov rsp, rbp");
@@ -280,14 +317,9 @@ class X86Generator {
         this.valueStack = [];
     }
 
-    // ================================================================
     // CONSTANT
-    // ================================================================
 
     generateConst(value) {
-        /*
-         * At program/main level, constants are function arguments.
-         */
         if (this.current === null) {
             const register =
                 this.getArgumentRegister(
@@ -295,26 +327,19 @@ class X86Generator {
                 );
 
             if (register) {
-                this.main.push(
-                    `    mov ${register}, ${value}`
-                );
-
+                this.main.push(`    mov rax, ${value}`);
+                this.main.push(`    mov ${register}, rax`);
                 this.callArguments.push(true);
-
                 return;
             }
         }
 
-        this.pushValue();
-
-        this.emit(
-            `    mov rax, ${value}`
-        );
+        const reg = this.valueStack.length > 0 ? "rbx" : "rax";
+        this.emit(`    mov ${reg}, ${value}`);
+        this.valueStack.push(true);
     }
 
-    // ================================================================
     // LOAD VARIABLE
-    // ================================================================
 
     generateLoad(name) {
         const offset =
@@ -326,16 +351,12 @@ class X86Generator {
             );
         }
 
-        this.pushValue();
-
-        this.emit(
-            `    mov rax, [rbp - ${offset}]`
-        );
+        const reg = this.valueStack.length > 0 ? "rbx" : "rax";
+        this.emit(`    mov ${reg}, [rbp - ${offset}]`);
+        this.valueStack.push(true);
     }
 
-    // ================================================================
     // STORE VARIABLE
-    // ================================================================
 
     generateStore(name) {
         if (
@@ -358,90 +379,47 @@ class X86Generator {
         this.valueStack = [];
     }
 
-    // ================================================================
     // ADD
-    // ================================================================
 
     generateAdd() {
-        this.emit("    pop rbx");
         this.emit("    add rax, rbx");
-
-        this.valueStack.pop();
+        this.valueStack = [];
     }
 
-    // ================================================================
     // SUB
-    // ================================================================
 
     generateSub() {
-        this.emit("    pop rbx");
-
-        /*
-         * Stack:
-         *
-         * rbx = left
-         * rax = right
-         *
-         * result = left - right
-         */
-        this.emit("    sub rbx, rax");
-        this.emit("    mov rax, rbx");
-
-        this.valueStack.pop();
+        this.emit("    sub rax, rbx");
+        this.valueStack = [];
     }
 
-    // ================================================================
     // MUL
-    // ================================================================
 
     generateMul() {
-        this.emit("    pop rbx");
         this.emit("    imul rax, rbx");
-
-        this.valueStack.pop();
+        this.valueStack = [];
     }
 
-    // ================================================================
     // DIV
-    // ================================================================
 
     generateDiv() {
-        /*
-         * left = rbx
-         * right = rax
-         *
-         * idiv divides RDX:RAX by operand.
-         */
-        this.emit("    pop rbx");
-
-        this.emit("    mov rcx, rax");
-        this.emit("    mov rax, rbx");
-
         this.emit("    cqo");
-        this.emit("    idiv rcx");
-
-        this.valueStack.pop();
+        this.emit("    idiv rbx");
+        this.valueStack = [];
     }
 
-    // ================================================================
     // CALL
-    // ================================================================
 
     generateCall(info) {
         const argumentCount =
             info.argumentCount || 0;
 
-        /*
-         * Top-level call.
-         */
+       
         if (this.current === null) {
             this.main.push(
                 `    ; call ${info.name} with ${argumentCount} argument(s)`
             );
 
-            /*
-             * Windows x64 shadow space.
-             */
             this.main.push(
                 "    sub rsp, 32"
             );
@@ -459,9 +437,6 @@ class X86Generator {
             return;
         }
 
-        /*
-         * Nested function call.
-         */
         this.emit(
             "    sub rsp, 32"
         );
@@ -477,67 +452,20 @@ class X86Generator {
         this.valueStack = [];
     }
 
-    // ================================================================
     // PRINT
-    // ================================================================
 
     generatePrint() {
-        /*
-         * Keep the value across printf.
-         */
-        this.emit(
-            "    sub rsp, 40"
-        );
-
-        this.emit(
-            "    mov [rsp + 32], rax"
-        );
-
-        /*
-         * printf(format, value)
-         *
-         * Windows x64:
-         * RCX = first argument
-         * RDX = second argument
-         */
-        this.emit(
-            "    lea rcx, [format]"
-        );
-
-        this.emit(
-            "    mov rdx, rax"
-        );
-
-        this.emit(
-            "    call printf"
-        );
-
-        this.emit(
-            "    mov rax, [rsp + 32]"
-        );
-
-        this.emit(
-            "    add rsp, 40"
-        );
+        this.emit("    ; krlout: value is in rax");
+        this.emit("    call _krl_print_int");
     }
 
-    // ================================================================
-    // VALUE STACK
-    // ================================================================
+   // VALUE STACK
 
     pushValue() {
-        if (this.valueStack.length > 0) {
-            this.emit(
-                "    push rax"
-            );
-        }
-
-        this.valueStack.push(true);
+        // No-op in register-based generation
     }
 
-    // ================================================================
     // ARGUMENT REGISTERS
-    // ================================================================
 
     getArgumentRegister(index) {
         const registers = [

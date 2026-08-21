@@ -7,16 +7,6 @@ class KuralAssembler {
         this.fixups = [];
     }
 
-    /**
-     * Assemble Kural-generated x86-64 assembly into raw machine code.
-     *
-     * Supported input:
-     *   - assembly string
-     *   - { text: "assembly..." }
-     *   - { assembly: "assembly..." }
-     *   - { text: Buffer }
-     *   - Buffer
-     */
     assemble(input) {
         const assembly = this.normalizeInput(input);
 
@@ -56,7 +46,9 @@ class KuralAssembler {
         this.resolveFixups(buffer);
 
         return {
-            text: buffer
+            text: buffer,
+            fixups: this.fixups,
+            labels: this.labels
         };
     }
 
@@ -99,12 +91,7 @@ class KuralAssembler {
         );
     }
 
-    /**
-     * Convert source assembly into actual instructions.
-     *
-     * Metadata/data directives are intentionally removed because
-     * this assembler currently produces raw machine-code bytes.
-     */
+ 
     prepareLines(assembly) {
         if (Buffer.isBuffer(assembly)) {
             throw new Error(
@@ -128,12 +115,7 @@ class KuralAssembler {
             .filter(line => !this.isDataDefinition(line));
     }
 
-    /**
-     * Ignore NASM data definitions.
-     *
-     * Example:
-     * format db "%lld", 10, 0
-     */
+
     isDataDefinition(line) {
         return /^[A-Za-z_.$][A-Za-z0-9_.$]*\s+(db|dw|dd|dq|dt|do|dy|dz)\b/i.test(
             line
@@ -170,17 +152,13 @@ class KuralAssembler {
     getInstructionSize(line) {
         const instruction = line.toLowerCase().trim();
 
-        // ------------------------------------------------------------
         // RET
-        // ------------------------------------------------------------
 
         if (instruction === "ret") {
             return 1;
         }
 
-        // ------------------------------------------------------------
         // PUSH / POP
-        // ------------------------------------------------------------
 
         if (/^push (rax|rbx|rcx|rdx|rbp)$/.test(instruction)) {
             return 1;
@@ -198,9 +176,7 @@ class KuralAssembler {
             return 2;
         }
 
-        // ------------------------------------------------------------
         // MOV register, immediate
-        // ------------------------------------------------------------
 
         if (
             /^mov (rax|rbx|rcx|rdx), -?\d+$/.test(
@@ -218,9 +194,7 @@ class KuralAssembler {
             return 7;
         }
 
-        // ------------------------------------------------------------
         // MOV register, register
-        // ------------------------------------------------------------
 
         if (
             /^mov (rax|rbx|rcx|rdx|rbp|rsp|r8|r9), (rax|rbx|rcx|rdx|rbp|rsp|r8|r9)$/.test(
@@ -230,9 +204,23 @@ class KuralAssembler {
             return 3;
         }
 
-        // ------------------------------------------------------------
+        // Indirect mov store: mov [reg], reg
+        if (
+            /^mov \[(rax|rbx|rcx|rdx|r8|r9)\], (rax|rbx|rcx|rdx|rbp|rsp|r8|r9|al|cl|dl|bl)$/.test(
+                instruction
+            )
+        ) {
+            const matches = instruction.match(
+                /^mov \[(rax|rbx|rcx|rdx|r8|r9)\], (rax|rbx|rcx|rdx|rbp|rsp|r8|r9|al|cl|dl|bl)$/
+            );
+            const dest = matches[1];
+            const src = matches[2];
+            const is8Bit = ["al", "cl", "dl", "bl"].includes(src);
+            const needsRex = dest.startsWith("r8") || dest.startsWith("r9") || src.startsWith("r8") || src.startsWith("r9");
+            return (!is8Bit || needsRex) ? 3 : 2;
+        }
+
         // MOV register, [rbp +/- displacement]
-        // ------------------------------------------------------------
 
         if (
             /^mov (rax|rbx|rcx|rdx|r8|r9), \[rbp - \d+\]$/.test(
@@ -250,9 +238,7 @@ class KuralAssembler {
             return 4;
         }
 
-        // ------------------------------------------------------------
         // MOV [rbp +/- displacement], register
-        // ------------------------------------------------------------
 
         if (
             /^mov \[rbp - \d+\], (rax|rbx|rcx|rdx|r8|r9)$/.test(
@@ -270,9 +256,7 @@ class KuralAssembler {
             return 4;
         }
 
-        // ------------------------------------------------------------
         // MOV [rsp + displacement], register
-        // ------------------------------------------------------------
 
         if (
             /^mov \[rsp \+ \d+\], (rax|rbx|rcx|rdx)$/.test(
@@ -290,9 +274,7 @@ class KuralAssembler {
             return 5;
         }
 
-        // ------------------------------------------------------------
         // LEA
-        // ------------------------------------------------------------
 
         if (
             /^lea rcx, \[[A-Za-z_.$][A-Za-z0-9_.$]*\]$/.test(
@@ -302,9 +284,7 @@ class KuralAssembler {
             return 7;
         }
 
-        // ------------------------------------------------------------
         // ADD
-        // ------------------------------------------------------------
 
         if (
             /^add (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/.test(
@@ -314,9 +294,7 @@ class KuralAssembler {
             return 3;
         }
 
-        // ------------------------------------------------------------
         // SUB
-        // ------------------------------------------------------------
 
         if (
             /^sub (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/.test(
@@ -326,9 +304,7 @@ class KuralAssembler {
             return 3;
         }
 
-        // ------------------------------------------------------------
         // IMUL
-        // ------------------------------------------------------------
 
         if (
             /^imul (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/.test(
@@ -346,9 +322,7 @@ class KuralAssembler {
             return 3;
         }
 
-        // ------------------------------------------------------------
         // DIVISION
-        // ------------------------------------------------------------
 
         if (instruction === "cqo") {
             return 2;
@@ -362,9 +336,7 @@ class KuralAssembler {
             return 3;
         }
 
-        // ------------------------------------------------------------
         // STACK
-        // ------------------------------------------------------------
 
         if (/^sub rsp, \d+$/.test(instruction)) {
             const value = Number(
@@ -382,17 +354,13 @@ class KuralAssembler {
             return value <= 127 ? 4 : 7;
         }
 
-        // ------------------------------------------------------------
         // XOR
-        // ------------------------------------------------------------
 
         if (instruction === "xor eax, eax") {
             return 2;
         }
 
-        // ------------------------------------------------------------
         // CALL
-        // ------------------------------------------------------------
 
         if (
             /^call [A-Za-z_.$][A-Za-z0-9_.$]*$/.test(
@@ -402,6 +370,36 @@ class KuralAssembler {
             return 5;
         }
 
+        // Jumps
+        if (/^jmp [A-Za-z_.$][A-Za-z0-9_.$]*$/.test(instruction)) {
+            return 5;
+        }
+        if (/^(jz|je) [A-Za-z_.$][A-Za-z0-9_.$]*$/.test(instruction)) {
+            return 6;
+        }
+        if (/^(jnz|jne) [A-Za-z_.$][A-Za-z0-9_.$]*$/.test(instruction)) {
+            return 6;
+        }
+        if (/^jge [A-Za-z_.$][A-Za-z0-9_.$]*$/.test(instruction)) {
+            return 6;
+        }
+
+        // Comparisons and tests
+        if (/^cmp (rax|rbx|rcx|rdx|r8|r9), -?\d+$/.test(instruction)) {
+            return 4;
+        }
+        if (/^test (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/.test(instruction)) {
+            return 3;
+        }
+
+        // Indirect calls / jumps: call [label], jmp [label]
+        if (/^call \[([A-Za-z_.$][A-Za-z0-9_.$]*)\]$/.test(instruction)) {
+            return 6;
+        }
+        if (/^jmp \[([A-Za-z_.$][A-Za-z0-9_.$]*)\]$/.test(instruction)) {
+            return 6;
+        }
+
         throw new Error(
             `Unsupported x86-64 instruction: ${line}`
         );
@@ -409,18 +407,16 @@ class KuralAssembler {
 
     encodeLine(line, offset) {
         const instruction = line.toLowerCase().trim();
+        const originalTrimmed = line.trim();
+        let originalMatch;
 
-        // ------------------------------------------------------------
         // RET
-        // ------------------------------------------------------------
 
         if (instruction === "ret") {
             return Buffer.from([0xC3]);
         }
 
-        // ------------------------------------------------------------
         // PUSH / POP
-        // ------------------------------------------------------------
 
         const pushPop = {
             "push rax": [0x50],
@@ -448,9 +444,7 @@ class KuralAssembler {
 
         let match;
 
-        // ------------------------------------------------------------
         // MOV register, immediate
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov (rax|rbx|rcx|rdx), (-?\d+)$/
@@ -490,9 +484,7 @@ class KuralAssembler {
             return buffer;
         }
 
-        // ------------------------------------------------------------
         // MOV register, register
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov (rax|rbx|rcx|rdx|rbp|rsp|r8|r9), (rax|rbx|rcx|rdx|rbp|rsp|r8|r9)$/
@@ -505,9 +497,19 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
+        // Indirect mov store: mov [reg], reg
+        match = instruction.match(
+            /^mov \[(rax|rbx|rcx|rdx|r8|r9)\], (rax|rbx|rcx|rdx|rbp|rsp|r8|r9|al|cl|dl|bl)$/
+        );
+
+        if (match) {
+            return this.encodeMovIndirectStore(
+                match[1],
+                match[2]
+            );
+        }
+
         // MOV register, [rbp - displacement]
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov (rax|rbx|rcx|rdx|r8|r9), \[rbp - (\d+)\]$/
@@ -520,9 +522,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // MOV [rbp - displacement], register
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov \[rbp - (\d+)\], (rax|rbx|rcx|rdx|r8|r9)$/
@@ -535,9 +535,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // MOV register, [rbp + displacement]
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov (rax|rbx|rcx|rdx|r8|r9), \[rbp \+ (\d+)\]$/
@@ -550,9 +548,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // MOV [rbp + displacement], register
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov \[rbp \+ (\d+)\], (rax|rbx|rcx|rdx|r8|r9)$/
@@ -565,9 +561,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // MOV [rsp + displacement], register
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov \[rsp \+ (\d+)\], (rax|rbx|rcx|rdx)$/
@@ -580,9 +574,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // MOV register, [rsp + displacement]
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^mov (rax|rbx|rcx|rdx), \[rsp \+ (\d+)\]$/
@@ -595,16 +587,11 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // LEA rcx, [label]
-        // ------------------------------------------------------------
 
-        match = instruction.match(
-            /^lea rcx, \[([A-Za-z_.$][A-Za-z0-9_.$]*)\]$/
-        );
-
-        if (match) {
-            const label = match[1];
+        originalMatch = originalTrimmed.match(/^lea\s+rcx,\s+\[([A-Za-z_.$][A-Za-z0-9_.$]*)\]$/i);
+        if (originalMatch) {
+            const label = originalMatch[1];
 
             const buffer = Buffer.alloc(7);
 
@@ -621,9 +608,7 @@ class KuralAssembler {
             return buffer;
         }
 
-        // ------------------------------------------------------------
         // ADD
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^add (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/
@@ -637,9 +622,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // SUB
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^sub (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/
@@ -653,9 +636,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // IMUL destination, source
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^imul (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/
@@ -668,9 +649,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
-        // IMUL one register
-        // ------------------------------------------------------------
+       // IMUL one register
 
         match = instruction.match(
             /^imul (rbx|rcx|rdx|r8|r9)$/
@@ -683,9 +662,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // CQO
-        // ------------------------------------------------------------
 
         if (instruction === "cqo") {
             return Buffer.from([
@@ -694,9 +671,7 @@ class KuralAssembler {
             ]);
         }
 
-        // ------------------------------------------------------------
         // IDIV
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^idiv (rbx|rcx|rdx|r8|r9)$/
@@ -709,9 +684,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // SUB RSP, immediate
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^sub rsp, (\d+)$/
@@ -724,9 +697,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // ADD RSP, immediate
-        // ------------------------------------------------------------
 
         match = instruction.match(
             /^add rsp, (\d+)$/
@@ -739,9 +710,7 @@ class KuralAssembler {
             );
         }
 
-        // ------------------------------------------------------------
         // XOR EAX, EAX
-        // ------------------------------------------------------------
 
         if (instruction === "xor eax, eax") {
             return Buffer.from([
@@ -750,16 +719,11 @@ class KuralAssembler {
             ]);
         }
 
-        // ------------------------------------------------------------
         // CALL label
-        // ------------------------------------------------------------
 
-        match = instruction.match(
-            /^call ([A-Za-z_.$][A-Za-z0-9_.$]*)$/
-        );
-
-        if (match) {
-            const label = match[1];
+        originalMatch = originalTrimmed.match(/^call\s+([A-Za-z_.$][A-Za-z0-9_.$]*)$/i);
+        if (originalMatch) {
+            const label = originalMatch[1];
 
             const buffer = Buffer.alloc(5);
 
@@ -774,14 +738,126 @@ class KuralAssembler {
             return buffer;
         }
 
+        // Jumps
+        originalMatch = originalTrimmed.match(/^jmp\s+([A-Za-z_.$][A-Za-z0-9_.$]*)$/i);
+        if (originalMatch) {
+            const label = originalMatch[1];
+            const buffer = Buffer.alloc(5);
+            buffer[0] = 0xE9;
+            this.fixups.push({
+                type: "jmp",
+                label,
+                offset: offset + 1
+            });
+            return buffer;
+        }
+
+        originalMatch = originalTrimmed.match(/^(jz|je)\s+([A-Za-z_.$][A-Za-z0-9_.$]*)$/i);
+        if (originalMatch) {
+            const label = originalMatch[2];
+            const buffer = Buffer.alloc(6);
+            buffer[0] = 0x0F;
+            buffer[1] = 0x84;
+            this.fixups.push({
+                type: "jz",
+                label,
+                offset: offset + 2
+            });
+            return buffer;
+        }
+
+        originalMatch = originalTrimmed.match(/^(jnz|jne)\s+([A-Za-z_.$][A-Za-z0-9_.$]*)$/i);
+        if (originalMatch) {
+            const label = originalMatch[2];
+            const buffer = Buffer.alloc(6);
+            buffer[0] = 0x0F;
+            buffer[1] = 0x85;
+            this.fixups.push({
+                type: "jnz",
+                label,
+                offset: offset + 2
+            });
+            return buffer;
+        }
+
+        originalMatch = originalTrimmed.match(/^jge\s+([A-Za-z_.$][A-Za-z0-9_.$]*)$/i);
+        if (originalMatch) {
+            const label = originalMatch[1];
+            const buffer = Buffer.alloc(6);
+            buffer[0] = 0x0F;
+            buffer[1] = 0x8D;
+            this.fixups.push({
+                type: "jge",
+                label,
+                offset: offset + 2
+            });
+            return buffer;
+        }
+
+        // Comparisons and tests
+        match = instruction.match(/^cmp (rax|rbx|rcx|rdx|r8|r9), (-?\d+)$/);
+        if (match) {
+            const reg = this.getRegisterCode(match[1]);
+            const val = Number(match[2]);
+            const rex = this.getRexPrefix(true, 0, reg);
+            const buffer = Buffer.alloc(4);
+            buffer[0] = rex;
+            buffer[1] = 0x83;
+            buffer[2] = 0xF8 | (reg & 7);
+            buffer[3] = val & 0xFF;
+            return buffer;
+        }
+
+        match = instruction.match(/^test (rax|rbx|rcx|rdx|r8|r9), (rax|rbx|rcx|rdx|r8|r9)$/);
+        if (match) {
+            const reg1 = this.getRegisterCode(match[1]);
+            const reg2 = this.getRegisterCode(match[2]);
+            if (reg1 !== reg2) {
+                throw new Error("Only test reg, reg with identical registers is supported");
+            }
+            const rex = this.getRexPrefix(true, reg1, reg1);
+            return Buffer.from([
+                rex,
+                0x85,
+                0xC0 | ((reg1 & 7) << 3) | (reg1 & 7)
+            ]);
+        }
+
+        // Indirect calls / jumps: call [label], jmp [label]
+        originalMatch = originalTrimmed.match(/^call\s+\[([A-Za-z_.$][A-Za-z0-9_.$]*)\]$/i);
+        if (originalMatch) {
+            const label = originalMatch[1];
+            const buffer = Buffer.alloc(6);
+            buffer[0] = 0xFF;
+            buffer[1] = 0x15;
+            this.fixups.push({
+                type: "call_indirect",
+                label,
+                offset: offset + 2
+            });
+            return buffer;
+        }
+
+        originalMatch = originalTrimmed.match(/^jmp\s+\[([A-Za-z_.$][A-Za-z0-9_.$]*)\]$/i);
+        if (originalMatch) {
+            const label = originalMatch[1];
+            const buffer = Buffer.alloc(6);
+            buffer[0] = 0xFF;
+            buffer[1] = 0x25;
+            this.fixups.push({
+                type: "jmp_indirect",
+                label,
+                offset: offset + 2
+            });
+            return buffer;
+        }
+
         throw new Error(
             `Unsupported x86-64 instruction: ${line}`
         );
     }
 
-    // ================================================================
     // REGISTER HELPERS
-    // ================================================================
 
     getRegisterCode(register) {
         const registers = {
@@ -827,9 +903,7 @@ class KuralAssembler {
         return rex;
     }
 
-    // ================================================================
     // MOV REGISTER, REGISTER
-    // ================================================================
 
     encodeMovRegister(destination, source) {
         const dst = this.getRegisterCode(destination);
@@ -853,9 +927,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // MOV REGISTER, [RBP - disp8]
-    // ================================================================
 
     encodeLoadRbp(register, displacement) {
         const reg = this.getRegisterCode(register);
@@ -884,9 +956,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // MOV [RBP - disp8], REGISTER
-    // ================================================================
 
     encodeStoreRbp(displacement, register) {
         const reg = this.getRegisterCode(register);
@@ -915,9 +985,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // MOV REGISTER, [RBP + disp8]
-    // ================================================================
 
     encodeLoadRbpPositive(register, displacement) {
         const reg = this.getRegisterCode(register);
@@ -946,9 +1014,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // MOV [RBP + disp8], REGISTER
-    // ================================================================
 
     encodeStoreRbpPositive(displacement, register) {
         const reg = this.getRegisterCode(register);
@@ -977,9 +1043,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // MOV [RSP + disp8], REGISTER
-    // ================================================================
 
     encodeRspStore(displacement, register) {
         const reg = this.getRegisterCode(register);
@@ -1009,9 +1073,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // MOV REGISTER, [RSP + disp8]
-    // ================================================================
 
     encodeRspLoad(register, displacement) {
         const reg = this.getRegisterCode(register);
@@ -1041,9 +1103,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // ADD / SUB
-    // ================================================================
 
     encodeTwoRegisterInstruction(
         opcode,
@@ -1071,9 +1131,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
     // IMUL r64, r/m64
-    // ================================================================
 
     encodeImulTwoRegister(
         destination,
@@ -1101,13 +1159,6 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
-    // GROUP 3 UNARY:
-    //
-    // F7 /5 = IMUL
-    // F7 /7 = IDIV
-    // ================================================================
-
     encodeUnaryGroupInstruction(
         group,
         register
@@ -1132,9 +1183,7 @@ class KuralAssembler {
         ]);
     }
 
-    // ================================================================
-    // STACK IMMEDIATE
-    // ================================================================
+   // STACK IMMEDIATE
 
     encodeStackImmediate(opcode, value) {
         if (value <= 127) {
@@ -1160,26 +1209,18 @@ class KuralAssembler {
         return buffer;
     }
 
-    // ================================================================
     // FIXUPS
-    // ================================================================
 
     resolveFixups(buffer) {
         for (const fixup of this.fixups) {
             const label = fixup.label;
 
-            /*
-             * External symbols are not resolvable by this raw assembler.
-             *
-             * printf:
-             *   resolved later by linker/runtime.
-             *
-             * format:
-             *   data section is not part of this raw text buffer.
-             */
             if (
                 label === "printf" ||
-                label === "format"
+                label === "format" ||
+                label === "GetStdHandle_IAT" ||
+                label === "WriteFile_IAT" ||
+                label === "ExitProcess_IAT"
             ) {
                 continue;
             }
@@ -1213,28 +1254,53 @@ class KuralAssembler {
         }
     }
 
-    // ================================================================
+    encodeMovIndirectStore(destination, source) {
+        const is8Bit = ["al", "cl", "dl", "bl"].includes(source);
+        let normalizedSource = source;
+        if (source === "al") normalizedSource = "rax";
+        else if (source === "cl") normalizedSource = "rcx";
+        else if (source === "dl") normalizedSource = "rdx";
+        else if (source === "bl") normalizedSource = "rbx";
+
+        const dst = this.getRegisterCode(destination);
+        const src = this.getRegisterCode(normalizedSource);
+
+        const rex = this.getRexPrefix(
+            !is8Bit, // W is true for 64-bit, false for 8-bit
+            src,
+            dst
+        );
+
+        const modrm =
+            0x00 |
+            ((src & 7) << 3) |
+            (dst & 7);
+
+        const opcode = is8Bit ? 0x88 : 0x89;
+
+        if (is8Bit && rex === 0x40) {
+            return Buffer.from([opcode, modrm]);
+        }
+
+        return Buffer.from([
+            rex,
+            opcode,
+            modrm
+        ]);
+    }
+
     // WRITE
-    // ================================================================
 
     write(input, outputFile) {
         let result;
 
-        /*
-         * If the caller passes already assembled bytes,
-         * write them directly.
-         */
-        if (Buffer.isBuffer(input)) {
+            if (Buffer.isBuffer(input)) {
             result = {
                 text: Buffer.from(input)
             };
         }
 
-        /*
-         * If the caller passes:
-         *
-         * { text: Buffer }
-         */
+        
         else if (
             input &&
             typeof input === "object" &&
@@ -1245,9 +1311,7 @@ class KuralAssembler {
             };
         }
 
-        /*
-         * Otherwise assemble source.
-         */
+        
         else {
             result = this.assemble(input);
         }

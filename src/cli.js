@@ -11,43 +11,6 @@ import X86Generator from "./codegen/x86.js";
 import KuralAssembler from "./codegen/assembly.js";
 import NativeExecutableBuilder from "./codegen/executable.js";
 
-
-/*
- * ============================================================
- * KURAL COMPILER
- *
- * Native compilation pipeline:
- *
- * .krl
- *   ↓
- * Lexer
- *   ↓
- * Parser
- *   ↓
- * Semantic Analysis
- *   ↓
- * IR
- *   ↓
- * x86-64 Code Generator
- *   ↓
- * x86-64 Assembly Text
- *   ↓
- * Kural Native Assembler
- *   ↓
- * Machine Code
- *   ↓
- * Kural Native PE Builder
- *   ↓
- * Windows .exe
- *
- * NO NASM
- * NO GCC
- * NO external assembler
- * NO external linker
- * ============================================================
- */
-
-
 function printUsage() {
 
     console.log("");
@@ -62,13 +25,6 @@ function printUsage() {
     console.log("  node src/cli.js examples/add.krl");
     console.log("");
 }
-
-
-/*
- * ============================================================
- * OUTPUT DIRECTORY
- * ============================================================
- */
 
 function getOutputDirectory() {
 
@@ -97,20 +53,8 @@ function getOutputDirectory() {
     return outputDirectory;
 }
 
-
-/*
- * ============================================================
- * COMPILER
- * ============================================================
- */
-
 function compile(inputFile) {
 
-    /*
-     * --------------------------------------------------------
-     * 1. Validate input
-     * --------------------------------------------------------
-     */
 
     if (!fs.existsSync(inputFile)) {
 
@@ -130,13 +74,6 @@ function compile(inputFile) {
             "Input file must have a .krl extension."
         );
     }
-
-
-    /*
-     * --------------------------------------------------------
-     * 2. Read Kural source
-     * --------------------------------------------------------
-     */
 
     const source =
         fs.readFileSync(
@@ -176,26 +113,12 @@ function compile(inputFile) {
             `${inputName}.exe`
         );
 
-
-    /*
-     * --------------------------------------------------------
-     * Header
-     * --------------------------------------------------------
-     */
-
     console.log("");
     console.log("             KURAL COMPILER");
     console.log("");
     console.log(`Input: ${inputAbsolutePath}`);
     console.log("");
 
-
-    /*
-     * ========================================================
-     * PHASE 1
-     * LEXICAL ANALYSIS
-     * ========================================================
-     */
 
     console.log("[1/8] Lexical analysis...");
 
@@ -211,13 +134,6 @@ function compile(inputFile) {
         `      ${tokens.length} tokens generated`
     );
 
-
-    /*
-     * ========================================================
-     * PHASE 2
-     * PARSING
-     * ========================================================
-     */
 
     console.log("[2/8] Parsing...");
 
@@ -235,13 +151,6 @@ function compile(inputFile) {
     );
 
 
-    /*
-     * ========================================================
-     * PHASE 3
-     * SEMANTIC ANALYSIS
-     * ========================================================
-     */
-
     console.log(
         "[3/8] Semantic analysis..."
     );
@@ -258,13 +167,6 @@ function compile(inputFile) {
         "      Semantic analysis passed"
     );
 
-
-    /*
-     * ========================================================
-     * PHASE 4
-     * IR GENERATION
-     * ========================================================
-     */
 
     console.log(
         "[4/8] Generating IR..."
@@ -284,12 +186,6 @@ function compile(inputFile) {
     );
 
 
-    /*
-     * --------------------------------------------------------
-     * Show IR
-     * --------------------------------------------------------
-     */
-
     console.log("");
     console.log("---------- IR ----------");
     console.log("");
@@ -305,14 +201,6 @@ function compile(inputFile) {
     console.log("");
     console.log("------------------------");
     console.log("");
-
-
-    /*
-     * ========================================================
-     * PHASE 5
-     * x86-64 CODE GENERATION
-     * ========================================================
-     */
 
     console.log(
         "[5/8] Generating x86-64 assembly..."
@@ -331,13 +219,6 @@ function compile(inputFile) {
         "      Assembly generated"
     );
 
-
-    /*
-     * --------------------------------------------------------
-     * Show assembly
-     * --------------------------------------------------------
-     */
-
     console.log("");
     console.log("------ X86-64 ASM ------");
     console.log("");
@@ -349,22 +230,6 @@ function compile(inputFile) {
     console.log("");
     console.log("------------------------");
     console.log("");
-
-
-    /*
-     * ========================================================
-     * PHASE 6
-     * WRITE REAL ASSEMBLY TEXT
-     *
-     * IMPORTANT:
-     *
-     * Do NOT use assembly.js here.
-     *
-     * assembly.js produces machine-code bytes.
-     *
-     * .asm must remain UTF-8 text.
-     * ========================================================
-     */
 
     console.log(
         "[6/8] Writing assembly source..."
@@ -381,24 +246,6 @@ function compile(inputFile) {
     console.log(
         `      Assembly source: ${assemblyFile}`
     );
-
-
-    /*
-     * ========================================================
-     * PHASE 7
-     * KURAL NATIVE ASSEMBLER
-     *
-     * Kural's own assembler converts:
-     *
-     *      x86-64 assembly
-     *
-     * into:
-     *
-     *      raw x86-64 machine code
-     *
-     * No NASM.
-     * ========================================================
-     */
 
     console.log(
         "[7/8] Running Kural native assembler..."
@@ -435,19 +282,6 @@ function compile(inputFile) {
     );
 
 
-    /*
-     * ========================================================
-     * PHASE 8
-     * KURAL NATIVE EXECUTABLE BUILDER
-     *
-     * This must generate a Windows PE executable
-     * directly from JavaScript.
-     *
-     * No GCC.
-     * No linker.
-     * ========================================================
-     */
-
     console.log(
         "[8/8] Building native Windows executable..."
     );
@@ -461,16 +295,12 @@ function compile(inputFile) {
         executableBuilder.build({
             assembly,
             machineCode,
-            outputFile: executableFile
+            outputFile: executableFile,
+            fixups: assembled.fixups
         });
 
 
-    /*
-     * ========================================================
-     * SUCCESS
-     * ========================================================
-     */
-
+ 
     console.log("");
     console.log(
         "========================================"
@@ -532,11 +362,6 @@ function compile(inputFile) {
 }
 
 
-/*
- * ============================================================
- * CLI ENTRY POINT
- * ============================================================
- */
 
 try {
 
